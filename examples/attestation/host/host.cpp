@@ -235,7 +235,11 @@ Host::dispatch_ocall(RunData& run_data) {
 Report
 Host::run(const std::string& nonce) {
   Keystone::Enclave enclave;
-  enclave.init(eapp_file_.c_str(), rt_file_.c_str(), ld_file_.c_str(), params_);
+  if (enclave.init(eapp_file_.c_str(), rt_file_.c_str(), ld_file_.c_str(),
+                   params_) != Keystone::Error::Success) {
+    fprintf(stderr, "[HOST] failed to initialize enclave\n");
+    exit(EXIT_FAILURE);
+  }
 
   RunData run_data{
       SharedBuffer{enclave.getSharedBuffer(), enclave.getSharedBufferSize()},
@@ -247,7 +251,17 @@ Host::run(const std::string& nonce) {
   });
 
   uintptr_t encl_ret;
-  enclave.run(&encl_ret);
+  if (enclave.run(&encl_ret) != Keystone::Error::Success) {
+    fprintf(stderr, "[HOST] enclave run failed\n");
+    exit(EXIT_FAILURE);
+  }
 
+  /* run_data.report is only set if the enclave made the COPY_REPORT ocall
+   * (copy_report_wrapper); it stays null otherwise.  Guard it so we never
+   * dereference a null unique_ptr. */
+  if (!run_data.report) {
+    fprintf(stderr, "[HOST] enclave did not return an attestation report\n");
+    exit(EXIT_FAILURE);
+  }
   return *run_data.report;
 }

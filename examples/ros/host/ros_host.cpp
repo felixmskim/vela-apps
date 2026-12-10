@@ -16,7 +16,7 @@ Enclave enc_publisher, enc_subscriber;
 SharedMemory shm[2];
 void *shm_base;
 
-void create_enclaves(char *publisher_path, char *subscriber_path, char *eyrie_path, char *loader_path)
+int create_enclaves(char *publisher_path, char *subscriber_path, char *eyrie_path, char *loader_path)
 {
   Params params;
 
@@ -24,14 +24,22 @@ void create_enclaves(char *publisher_path, char *subscriber_path, char *eyrie_pa
   params.setUntrustedSize(256 * 1024);
 
   // PUBLISHER
-  enc_publisher.init(publisher_path, eyrie_path, loader_path, params);
+  if (enc_publisher.init(publisher_path, eyrie_path, loader_path, params) != Error::Success) {
+    printf("[HOST] failed to initialize publisher enclave\n");
+    return -1;
+  }
   printf("[HOST] Initialized publisher with %s, %s, %s shared buffer starts at %#lx\n",
          publisher_path, eyrie_path, loader_path, (uintptr_t)enc_publisher.getSharedBuffer());
 
   // SUBSCRIBER
-  enc_subscriber.init(subscriber_path, eyrie_path, loader_path, params);
+  if (enc_subscriber.init(subscriber_path, eyrie_path, loader_path, params) != Error::Success) {
+    printf("[HOST] failed to initialize subscriber enclave\n");
+    return -1;
+  }
   printf("[HOST] Initialized subscriber with %s, %s, %s shared buffer starts at %#lx\n",
          subscriber_path, eyrie_path, loader_path, (uintptr_t)enc_subscriber.getSharedBuffer());
+
+  return 0;
 }
 
 void init_shm()
@@ -55,7 +63,8 @@ void *publisher_run(void *arg)
 {
 
   printf("[HOST][PUBLISHER] start running...\n");
-  enc_publisher.run();
+  if (enc_publisher.run() != Error::Success)
+    printf("[HOST][PUBLISHER] enclave run failed\n");
   printf("[HOST][PUBLISHER] done ...\n");
   return NULL;
 }
@@ -63,7 +72,8 @@ void *publisher_run(void *arg)
 void *subscriber_run(void *arg)
 {
   printf("[HOST][SUBSCRIBER] start running...\n");
-  enc_subscriber.run();
+  if (enc_subscriber.run() != Error::Success)
+    printf("[HOST][SUBSCRIBER] enclave run failed\n");
   printf("[HOST][SUBSCRIBER] start done...\n");
   return NULL;
 }
@@ -103,16 +113,29 @@ int main(int argc, char **argv)
 {
   printf("[HOST] Entering main function of host...\n");
 
-  create_enclaves(argv[1], argv[2], argv[3], argv[4]);
+  if (argc < 5) {
+    printf("[HOST] usage: %s <publisher> <subscriber> <runtime> <loader>\n",
+           argc > 0 ? argv[0] : "ros_host");
+    return 1;
+  }
+
+  if (create_enclaves(argv[1], argv[2], argv[3], argv[4]) != 0)
+    return 1;
   init_shm();
   edge_init(&enc_publisher);
 
   pthread_t thr_publisher, thr_subscriber;
-  pthread_create(&thr_publisher, 0, publisher_run, (void *)argv);
+  if (pthread_create(&thr_publisher, 0, publisher_run, (void *)argv) != 0) {
+    printf("[HOST] failed to create publisher thread\n");
+    return 1;
+  }
   pthread_join(thr_publisher, NULL);
 
   edge_init(&enc_subscriber);
-  pthread_create(&thr_subscriber, 0, subscriber_run, (void *)argv);
+  if (pthread_create(&thr_subscriber, 0, subscriber_run, (void *)argv) != 0) {
+    printf("[HOST] failed to create subscriber thread\n");
+    return 1;
+  }
   pthread_join(thr_subscriber, NULL);
 
   printf("[HOST] Terminating host...\n");
