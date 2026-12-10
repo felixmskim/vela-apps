@@ -23,8 +23,11 @@ incoming_call_dispatch(void* buffer, size_t size) {
   }
 #endif /*  IO_SYSCALL_WRAPPING */
 
-  /* Otherwise try to lookup the call in the table */
-  if (edge_call->call_id > MAX_EDGE_CALL ||
+  /* Otherwise try to lookup the call in the table.  Valid ids are 0 ..
+   * MAX_EDGE_CALL-1 (edge_call_table has MAX_EDGE_CALL entries), so reject
+   * call_id >= MAX_EDGE_CALL -- '>' let call_id == MAX_EDGE_CALL index one
+   * past the end. */
+  if (edge_call->call_id >= MAX_EDGE_CALL ||
       edge_call_table[edge_call->call_id] == NULL) {
     /* Fatal error */
     goto fatal_error;
@@ -39,7 +42,7 @@ fatal_error:
 
 int
 register_call(unsigned long call_id, edgecallwrapper func) {
-  if (call_id > MAX_EDGE_CALL) {
+  if (call_id >= MAX_EDGE_CALL) {
     return -1;
   }
 
