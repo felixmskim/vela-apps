@@ -62,6 +62,24 @@ else
     echo "no ROS 2 setup.bash — skipping the topic bridge"
 fi
 
+# A drop-in that sets ExecStart= replaces the one in the unit file rather than adding
+# to it, and systemd says nothing about it: the service reports active, the journal is
+# clean, and an edit to the unit this script just installed simply has no effect. That
+# cost real time to find once, so the override is named here instead of being left to
+# be discovered. It is a warning, not a failure — a deployment may well mean it.
+warn_execstart_dropin() {
+    unit=$1
+    paths=$(systemctl show -p DropInPaths --value "$unit" 2>/dev/null)
+    [ -n "$paths" ] || return 0
+    for f in $paths; do
+        grep -qE '^[[:space:]]*ExecStart=' "$f" 2>/dev/null || continue
+        echo "    ^ $f sets ExecStart"
+        echo "      the ExecStart installed here is ignored; edit that file or remove it"
+        echo "      effective: $(systemctl show -p ExecStart --value "$unit" 2>/dev/null \
+                                 | sed 's/.*argv\[\]=//; s/ ;.*//' | cut -c1-100)"
+    done
+}
+
 # **Startup check**: Restart=always hides a failure as a restart loop. Wait a moment and
 # check that the restart counter has not moved — without this, "active" is all you see.
 echo "checking startup stability (30s) ..."
@@ -76,5 +94,6 @@ for unit in ras-fault-monitor ras-topic-bridge; do
         echo "    ^ unstable — check journalctl -u $unit"
         rc=1
     fi
+    warn_execstart_dropin "$unit"
 done
 exit $rc
